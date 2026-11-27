@@ -185,12 +185,21 @@ def command_tensors(args):
         print(f"{name}: {len(y)} windows ({counts}): {path}")
 
 
+def _recording_options(parser, defaults=True):
+    """--root, --target, --source and --channel. After the command (export ... --source drone.wav) they
+    have no defaults, so they only replace what was given before it."""
+    def default(value):
+        return value if defaults else argparse.SUPPRESS
+    parser.add_argument("--root", type=Path, default=default(None), help="dataset folder (default: the backend's)")
+    parser.add_argument("--target", default=default("drone"), help="the label class to detect (default drone)")
+    parser.add_argument("--source", default=default(""),
+                        help="only target recordings whose label source contains this")
+    parser.add_argument("--channel", type=int, default=default(0), help="0 = steered beam (default), 1 = Ch1")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--root", type=Path, help="dataset folder (default: the backend's)")
-    parser.add_argument("--target", default="drone", help="the label class to detect (default drone)")
-    parser.add_argument("--source", default="", help="only target recordings whose label source contains this")
-    parser.add_argument("--channel", type=int, default=0, help="0 = steered beam (default), 1 = Ch1")
+    _recording_options(parser)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list", help="the recordings and their labels")
     p = commands.add_parser("align", help="where each target recording is in the clip")
@@ -230,6 +239,8 @@ def main(argv=None):
     p.add_argument("--scale", choices=model_input.SCALES, default="gain",
                    help="int16 to int8 as MODEL_INPUT_SCALE in model_config.h (default gain)")
     p.add_argument("--gain", type=float, default=1.0, help="MODEL_INPUT_GAIN for --scale gain (default 1.0)")
+    for command in commands.choices.values():
+        _recording_options(command, defaults=False)
     args = parser.parse_args(argv)
     {"list": command_list, "align": command_align, "export": command_export, "baseline": command_baseline,
      "evaluate": command_evaluate, "tensors": command_tensors}[args.command](args)

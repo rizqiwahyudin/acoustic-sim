@@ -145,9 +145,12 @@ def test_evaluate_counts_detections_and_false_alarms():
 def test_command_line_export_baseline_evaluate(dataset_root, tmp_path, capsys):
     root, clip_path, _ = dataset_root
     out = tmp_path / "ml"
-    ml_data.main(["--root", str(root), "--source", "drone.wav", "export", "--out", str(out), "--clip",
+    # --root before the command and --source after it: both places work, as in the documented commands.
+    ml_data.main(["--root", str(root), "export", "--out", str(out), "--source", "drone.wav", "--clip",
                   str(clip_path), "--test-clip", "4", "6", "--test-key", "session", "--test", "s2",
                   "--mix", "0", "6"])
+    with pytest.raises(SystemExit, match="no target recordings"):
+        ml_data.main(["--root", str(root), "export", "--out", str(tmp_path / "none"), "--source", "other.wav"])
     rows = dataset.read_manifest(out / "manifest.csv")
     targets = [r for r in rows if r["label"] == "drone"]
     assert {r["split"] for r in targets} == {"train", "test"}
