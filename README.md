@@ -143,6 +143,7 @@ profiles, the scenarios and the limits of both models are in
 | `scripts/gui_run.py` | The questions, Stop and DSP edits of a run started from the Study screen |
 | `scripts/telemetry_log.py` | Summary of a telemetry log, and its Live runs for `live_log.py` |
 | `scripts/ml_data.py` | Classifier data: list the recordings, align them to the played clip, export labelled 16 kHz windows (split by clip time, session or room; optional mixing), make the CNN's int8 input (`tensors`), score them with the tonal baseline, and evaluate any scores file |
+| `scripts/train_drone_cnn.py` | The drone classifier in one run, with the ai8x environment: board-exact windows, fine-tuning of the SDK keyword-spotting network, quantization, synthesis into `MAX78002/model/` ([CLASSIFIER.md section 3](../MAX78002/docs/CLASSIFIER.md#3-procedure-overview)) |
 | `scripts/canceller_study.py` | Adaptive interference canceller: room simulation (`sim`), the conference hall with a visitor and a crowd, references without the drone and fixed nulls (`conference`), and the balcony recordings (`balcony`) |
 | `run_comparison.py` | Batch sweep of the acoustic simulator ([docs/SIMULATOR.md](docs/SIMULATOR.md)) |
 

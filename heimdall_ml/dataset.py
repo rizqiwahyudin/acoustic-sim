@@ -92,6 +92,9 @@ def load_recordings(root: Path | None = None) -> list[Recording]:
             continue
         files = record.get("files") or {}
         wav = root / files["wav"] if files.get("wav") else path.with_suffix(".wav")
+        if not wav.exists():
+            # Copied or sorted by hand: the WAV next to its record.
+            wav = path.with_suffix(".wav")
         if wav.exists():
             recordings.append(Recording(wav, record))
     return recordings

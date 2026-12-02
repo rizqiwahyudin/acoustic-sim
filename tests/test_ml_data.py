@@ -93,6 +93,16 @@ def test_load_recordings_and_windows(dataset_root):
     assert {r.get("session") for r in train} == {"s1"} and {r.get("session") for r in test} == {"s2"}
 
 
+def test_load_recordings_copied_to_another_folder(dataset_root, tmp_path):
+    root, _, _ = dataset_root
+    sorted_by_hand = tmp_path / "sorted" / "minus10deg"
+    sorted_by_hand.mkdir(parents=True)
+    for path in (root / "2026-11-10").glob("heimdall-drone-0.*"):
+        (sorted_by_hand / path.name).write_bytes(path.read_bytes())
+    recordings = dataset.load_recordings(tmp_path / "sorted")
+    assert [r.wav for r in recordings] == [sorted_by_hand / "heimdall-drone-0.wav"]
+
+
 @pytest.mark.parametrize("offset", [0.0, 2.3, 4.1])
 def test_align_finds_the_clip_time(dataset_root, offset):
     root, _, clip = dataset_root
