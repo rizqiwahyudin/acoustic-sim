@@ -11,6 +11,7 @@ import { ledBoard } from '../shared/led.js';
 import { ledText, sideWord } from './lookparts.js';
 import { LABEL_CLASSES, LABEL_FIELDS, labelSummary, parseNumber } from './reclabel.js';
 import { LISTEN_PRESETS } from './session.js';
+import { classifierView } from './classifier.js';
 
 export function operatingMode(session) {
   const frame = session.frame;
@@ -431,6 +432,42 @@ export class TonePanel {
       h('div', {}, 'Score', h('b', {}, `${num(tone.score_db, 1)} dB`)),
       h('div', {}, 'Harmonics', h('b', {}, String(tone.harmonics))),
     ]));
+  }
+}
+
+export class ClassifierPanel {
+  constructor(session) {
+    this.session = session;
+    this.list = h('div', {class: 'kv'});
+    this.period = h('select', {class: 'select select--sm', 'aria-label': 'Classifier period',
+      onChange: async () => {
+        this.period.disabled = true;
+        try { await session.setSetting('classify', Number(this.period.value), 'classifier'); }
+        catch (_) { /* logged by the session */ }
+        finally { this.render(); }
+      }},
+    options([['0', 'Off'], ['500', 'Every 0.5 s'], ['1000', 'Every 1 s'], ['2000', 'Every 2 s']], '0'));
+    this.el = h('div', {class: 'drawer-page'},
+      h('div', {class: 'form'}, h('label', {}, 'Inference', this.period)),
+      this.list,
+      h('p', {class: 'note'}, 'The CNN accelerator classifies the last 1 s of the steered beam (Ch0).'));
+  }
+
+  render() {
+    const frame = this.session.frame;
+    const view = classifierView(frame);
+    const period = Number(frame?.settings?.classify || 0);
+    const idle = this.session.ready && this.session.firmwareMode === 'IDLE';
+    if (document.activeElement !== this.period) this.period.value = String(period);
+    this.period.disabled = !idle || view.state === 'none';
+    this.period.title = view.state === 'none' ? 'The firmware has no model.' : (idle ? '' : 'Stop the device to change settings.');
+    const rows = [['Model', view.model || 'none'], ['Result', view.text]];
+    if (view.state === 'result') {
+      if (view.drone !== null) rows.push(['Drone probability', `${num(100 * view.drone, 1)}%`]);
+      rows.push(['Sector', Number.isFinite(view.sector) && view.sector >= 0 ? String(view.sector) : 'beam moved'],
+        ['Inference', `${num(view.inferenceUs / 1000, 1)} ms`]);
+    }
+    this.list.replaceChildren(...rows.map(([key, value]) => h('div', {}, key, h('b', {}, value))));
   }
 }
 

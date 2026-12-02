@@ -12,7 +12,8 @@ import { look } from '../shared/look.js';
 import { FieldMap } from './map.js';
 import { modeWord, scaleFill } from './lookparts.js';
 import { HistoryCharts } from './history.js';
-import { AudioPanel, DiagnosticsPanel, EventLog, ManualBeamPanel, MeasurementPanel, SourcePanel, TonePanel, operatingMode, sourceAnswer } from './status.js';
+import { AudioPanel, ClassifierPanel, DiagnosticsPanel, EventLog, ManualBeamPanel, MeasurementPanel, SourcePanel, TonePanel, operatingMode, sourceAnswer } from './status.js';
+import { classifierView } from './classifier.js';
 import { AcousticScene, AuditionPanel, ConnectionPanel } from './connection.js';
 import { DIRECTIONS, buildField, fieldKind, gateMarker } from './field.js';
 import { STALE_MS } from './session.js';
@@ -21,7 +22,7 @@ import { dsp } from '../study/dsp.js';
 const PREFS_KEY = 'heimdall.hardware.view';
 const FLOORS = [['-60', '−60 dBFS'], ['-50', '−50 dBFS'], ['-40', '−40 dBFS'], ['-30', '−30 dBFS'], ['-20', '−20 dBFS']];
 const SCANS = [['F', 'Sweep once'], ['C', 'Continuous'], ['G', 'Track']];
-const TABS = [['beam', 'Manual beam'], ['measure', 'Measurement'], ['tone', 'Tonal detector'], ['diag', 'Diagnostics']];
+const TABS = [['beam', 'Manual beam'], ['measure', 'Measurement'], ['tone', 'Tonal detector'], ['classify', 'Classifier'], ['diag', 'Diagnostics']];
 const CAPTIONS = {
   bank: 'Each tile is a direction the array listens in. Brighter is louder.',
   sectors: 'Each tile is a sector of the diagnostic scan. Faded tiles are older than 5 s.',
@@ -69,6 +70,7 @@ export function createView(container, {session}) {
     beam: new ManualBeamPanel(session),
     measure: new MeasurementPanel(session),
     tone: new TonePanel(session),
+    classify: new ClassifierPanel(session),
     diag: new DiagnosticsPanel(session, {extra: audition.el}),
   };
   const map = new FieldMap({onPick: pick, onHover: setHover});
@@ -92,6 +94,8 @@ export function createView(container, {session}) {
     }}, label));
   const scanMenu = h('details', {class: 'menu'}, scanSummary, h('div', {class: 'menu__list'}, ...scanItems));
   document.addEventListener('click', (event) => { if (!scanMenu.contains(event.target)) scanMenu.open = false; });
+  // The classifier's latest answer on Ch0, while it runs (drawer: Classifier).
+  const classBadge = h('span', {class: 'tag', role: 'status', hidden: true, title: 'CNN classifier on the steered beam (Ch0), last 1 s'});
   // The hidden looks lead the band with the mode as a big word, after a row of lamps (Panel) or a
   // scale of the level above the background (Arasaka), and keep the keys on the right.
   const modeText = look ? h('span', {class: 'lk-word'}) : null;
@@ -104,9 +108,9 @@ export function createView(container, {session}) {
   }[look]?.();
   const command = look
     ? h('section', {class: 'command', 'aria-label': 'Commands'},
-      lead, modeText, stateBox, h('div', {class: 'command__right'}, liveButton, stopButton, scanMenu))
+      lead, modeText, stateBox, h('div', {class: 'command__right'}, classBadge, liveButton, stopButton, scanMenu))
     : h('section', {class: 'command', 'aria-label': 'Commands'},
-      liveButton, stopButton, stateBox, h('div', {class: 'command__right'}, scanMenu));
+      liveButton, stopButton, stateBox, h('div', {class: 'command__right'}, classBadge, scanMenu));
 
   // ── Field: 3D or map, with its tools in the header ────────────────────
   const viewSeg = segmented([['3d', '3D'], ['map', 'Map']], {
@@ -315,6 +319,10 @@ export function createView(container, {session}) {
     });
     scanSummary.classList.toggle('is-active', Boolean(active));
     setText(scanLabel, active ? `Diagnostic: ${SCANS.find(([key]) => key === active)[1]}` : 'Diagnostic scans');
+    const classified = classifierView(session.frame);
+    classBadge.hidden = classified.state !== 'result';
+    classBadge.className = `tag${classified.isDrone ? ' tag--accent' : ''}`;
+    setText(classBadge, classified.text);
 
     const frame = session.frame;
     const track = frame?.target_update_rate_hz;
