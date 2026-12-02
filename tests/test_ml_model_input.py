@@ -73,3 +73,33 @@ def test_tensor_is_the_ai8x_fold_and_the_accelerator_channel_order():
 def test_softmax_matches_the_firmware():
     top, p = model_input.softmax(np.array([-5000, -5000 + 16384]))
     assert top == 1 and abs(p[1] - 0.7310586) < 1e-6
+
+
+# The pattern and pixels of MAX78002/tests/test_classifier_input.c (test_spectrogram).
+SPEC_LEVELS_DB = (0.0, -7.0, -17.0, -33.0, -55.0, -90.0)
+SPEC_EXPECTED = (127, 105, 73, 22, -48, -128)
+
+
+def test_spectrogram_matches_the_firmware_test():
+    frames = model_input.SPEC_FRAMES + 2
+    power = np.zeros((frames, 513), np.float32)
+    for frame in range(frames):
+        for band in range(model_input.SPEC_BANDS):
+            db = -10.0 + SPEC_LEVELS_DB[(band + 3 * frame) % 6]
+            power[frame, model_input.SPEC_FIRST_BIN + 2 * band] = np.float32(10.0) ** np.float32(db / 10.0)
+    db = model_input.band_db(model_input.band_powers(power))[-model_input.SPEC_FRAMES:]
+    image = model_input.spectrogram_int8(db)
+    band, column = np.meshgrid(np.arange(model_input.SPEC_BANDS), np.arange(model_input.SPEC_FRAMES), indexing="ij")
+    assert np.array_equal(image, np.array(SPEC_EXPECTED, np.int8)[(band + 3 * (column + 2)) % 6])
+
+
+def test_frame_powers_are_the_firmware_frames():
+    rate = 16000
+    t = np.arange(model_input.SPEC_SAMPLES) / rate
+    x = 0.5 * np.sin(2 * np.pi * 1000.0 * t)
+    power = model_input.frame_powers(x)
+    assert power.shape == (model_input.SPEC_FRAMES, 513)
+    # The bins add up to the mean square (0.125 for a sine of amplitude 0.5), as audio_features.c.
+    assert np.allclose(power.sum(axis=1), 0.125, rtol=1e-3)
+    # 1 kHz is bin 64: band (64 - 12) // 2 = 26 is the loudest.
+    assert np.all(np.argmax(model_input.band_powers(power), axis=1) == 26)

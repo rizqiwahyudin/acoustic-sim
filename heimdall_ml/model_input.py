@@ -111,3 +111,52 @@ def parity_signal(count: int) -> np.ndarray:
     """The signal both parity tests use: exact in float32, so C and Python start from the same int16."""
     i = np.arange(count, dtype=np.int64)
     return ((i * 7919) % 65536 - 32768).astype(np.float32) / np.float32(32768.0)
+
+
+# Spectrogram input (classifier_input.h): 128 bands x 128 frames of the audio_features frames.
+SPEC_BANDS = 128
+SPEC_FRAMES = 128
+SPEC_FIRST_BIN = 12
+SPEC_BAND_BINS = 2
+SPEC_RANGE_DB = 80.0
+FRAME = 1024
+HOP = 512
+SPEC_SAMPLES = FRAME + (SPEC_FRAMES - 1) * HOP
+
+
+def frame_powers(stream_16k: np.ndarray) -> np.ndarray:
+    """One-sided power of every audio_features frame of a 16 kHz stream (1,024-point Hann, every 512
+    samples from the start), as frame->power: the bins add up to the mean square."""
+    x = np.asarray(stream_16k, dtype=np.float64)
+    if len(x) < FRAME:
+        return np.zeros((0, FRAME // 2 + 1), np.float32)
+    frames = np.lib.stride_tricks.sliding_window_view(x, FRAME)[::HOP]
+    window = 0.5 - 0.5 * np.cos(2.0 * np.pi * np.arange(FRAME) / FRAME)
+    power = np.abs(np.fft.rfft(frames * window, axis=1)) ** 2 / (FRAME * np.sum(window ** 2))
+    power[:, 1:-1] *= 2.0
+    return power.astype(np.float32)
+
+
+def band_powers(power: np.ndarray) -> np.ndarray:
+    """(frames, SPEC_BANDS) float32: the two bins of each band added (bins[0] + bins[1] in C)."""
+    p = np.asarray(power, dtype=np.float32)
+    start = SPEC_FIRST_BIN
+    stop = start + SPEC_BAND_BINS * SPEC_BANDS
+    return p[:, start:stop:2] + p[:, start + 1:stop:2]
+
+
+def band_db(bands: np.ndarray) -> np.ndarray:
+    """10 log10(band power + 1e-12) in float32, as classifier_spectrogram_push."""
+    b = np.asarray(bands, dtype=np.float32)
+    return np.float32(10.0) * np.log10(b + np.float32(1e-12))
+
+
+def spectrogram_int8(db: np.ndarray) -> np.ndarray:
+    """(SPEC_FRAMES frames oldest first, SPEC_BANDS) dB -> (SPEC_BANDS, SPEC_FRAMES) int8 image, band rows
+    (lowest first) x frame columns: the loudest pixel 127, SPEC_RANGE_DB below it -128."""
+    d = np.asarray(db, dtype=np.float32)
+    if d.shape != (SPEC_FRAMES, SPEC_BANDS):
+        raise ValueError(f"need ({SPEC_FRAMES}, {SPEC_BANDS}) frames x bands")
+    scale = np.float32(255.0) / np.float32(SPEC_RANGE_DB)
+    level = (d - d.max()) * scale + np.float32(127.5)
+    return np.clip(np.floor(level), -128, 127).astype(np.int8).T.copy()
