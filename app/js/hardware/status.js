@@ -450,7 +450,7 @@ export class ClassifierPanel {
     this.el = h('div', {class: 'drawer-page'},
       h('div', {class: 'form'}, h('label', {}, 'Inference', this.period)),
       this.list,
-      h('p', {class: 'note'}, 'The CNN accelerator classifies the last 1 s of the steered beam (Ch0).'));
+      h('p', {class: 'note'}, 'The CNN accelerator classifies the steered beam (Ch0): the last 1 s (audio model) or 4.1 s (spectrogram model).'));
   }
 
   render() {
@@ -461,7 +461,9 @@ export class ClassifierPanel {
     if (document.activeElement !== this.period) this.period.value = String(period);
     this.period.disabled = !idle || view.state === 'none';
     this.period.title = view.state === 'none' ? 'The firmware has no model.' : (idle ? '' : 'Stop the device to change settings.');
-    const rows = [['Model', view.model || 'none'], ['Result', view.text]];
+    const rows = [['Model', view.model || 'none']];
+    if (view.warning) rows.push(['Self-test', view.warning]);
+    rows.push(['Result', view.text]);
     if (view.state === 'result') {
       if (view.drone !== null) rows.push(...view.classes.map(([name, share]) => [name, `${num(100 * share, 1)}%`]));
       rows.push(['Sector', Number.isFinite(view.sector) && view.sector >= 0 ? String(view.sector) : 'beam moved'],

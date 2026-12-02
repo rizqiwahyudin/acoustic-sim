@@ -1960,6 +1960,7 @@ def _hardware_payload(payload_type, snapshot):
         "map_hash": snapshot.get("map_hash"),
         "tones": snapshot.get("tones") or {},
         "classes": snapshot.get("classes") or {},
+        "class_age_s": snapshot.get("class_age_s"),
         "model": snapshot.get("model"),
         "direction_set": snapshot.get("direction_set"),
         "recording_meta": snapshot.get("recording_meta"),

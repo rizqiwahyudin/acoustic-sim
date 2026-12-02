@@ -11,7 +11,8 @@ Run it with the ai8x environment, in acoustic-sim (MAX78002/docs/CLASSIFIER.md s
     C:\\Users\\rwahyudi\\ai8x\\.venv\\Scripts\\python.exe scripts\\train_drone_spectrogram.py all
 
 Stages: data (band powers of every source), train (float, then batch norm folded and quantization-aware),
-quantize (8-bit, checked in simulation), synth (C code and the input loader into MAX78002/model_spectrogram/).
+quantize (8-bit, checked in simulation), synth (C code, the input loader and the known answer the board checks
+at boot into MAX78002/model_spectrogram/), selftest (that known answer again from the synth output in --work).
 Build that model with `make ... HEIMDALL_MODEL_DIR=model_spectrogram` (VS Code task `flash & run
 (spectrogram model)`). The sources, splits and options are those of train_drone_cnn.py.
 """
@@ -409,6 +410,17 @@ def model_config_h(name: str) -> str:
 """
 
 
+def packed_words(sample: np.ndarray) -> np.ndarray:
+    """The words model_load_input writes: four pixels per word, the first in the low byte."""
+    packed = np.asarray(sample).reshape(-1).astype(np.int8).view(np.uint8).reshape(-1, 4).astype(np.uint32)
+    return packed[:, 0] | packed[:, 1] << 8 | packed[:, 2] << 16 | packed[:, 3] << 24
+
+
+def selftest(args, sample: np.ndarray):
+    base.write_selftest(MODEL_DIR, args.work / "synth" / "heimdall_spectrum", np.asarray(sample).reshape(-1),
+                        packed_words(sample), Path(__file__).name)
+
+
 def command_synth(args):
     import torch
     model, data, val_images, val_labels = command_quantize(args)
@@ -429,8 +441,7 @@ def command_synth(args):
     if len(copies) != 1 or int(copies[0][1]) * 4 != BANDS * FRAMES:
         raise SystemExit(f"unexpected load_input in main.c: {copies}")
     address, words = int(copies[0][0], 16), int(copies[0][1])
-    packed = sample.reshape(-1).astype(np.int8).view(np.uint8).reshape(-1, 4).astype(np.uint32)
-    packed = packed[:, 0] | packed[:, 1] << 8 | packed[:, 2] << 16 | packed[:, 3] << 24
+    packed = packed_words(sample)
     listed = [int(w, 16) for w in re.findall(r"0x([0-9a-fA-F]{8})", (generated / "sampledata.h").read_text())]
     if listed[:words] != [int(w) for w in packed]:
         raise SystemExit("sampledata.h does not hold the sample packed four pixels per word: check the loader")
@@ -445,12 +456,13 @@ def command_synth(args):
     (MODEL_DIR / "model_input.c").write_text(model_input_c(address, words), encoding="utf-8")
     (MODEL_DIR / "model_config.h").write_text(model_config_h(f"spectrum-{date.today().isoformat()}"),
                                               encoding="utf-8")
+    selftest(args, sample)
     print(f"model in {MODEL_DIR}. Build with HEIMDALL_MODEL_DIR=model_spectrogram.")
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=("data", "train", "quantize", "synth", "all"))
+    parser.add_argument("command", choices=("data", "train", "quantize", "synth", "selftest", "all"))
     parser.add_argument("--work", type=Path, default=Path.home() / "ai8x" / "work" / "spectrogram")
     parser.add_argument("--ai8x", type=Path, default=Path.home() / "ai8x")
     parser.add_argument("--drone", nargs="*", default=base.DRONE_BOARD)
@@ -474,6 +486,8 @@ def main(argv=None):
         command_quantize(args)
     if args.command in ("synth", "all"):
         command_synth(args)
+    if args.command == "selftest":
+        selftest(args, np.load(args.work / "sample_spectrogram.npy"))
 
 
 if __name__ == "__main__":

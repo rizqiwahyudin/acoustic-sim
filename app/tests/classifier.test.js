@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { DRONE_THRESHOLD, classifierView } from '../js/hardware/classifier.js';
+import { DRONE_THRESHOLD, classifierView, staleAfterS } from '../js/hardware/classifier.js';
 
 const model = {name: 'drone-2026-12-02', state: 'ready', samples: 16384, labels: ['drone', 'not_drone']};
 const result = (drone, label = drone >= 0.5 ? 'drone' : 'not_drone') => ({
@@ -32,6 +32,24 @@ test('drone or no drone with its confidence, both shares, and a drone marked fro
   const none = classifierView(result(0.08));
   assert.equal(none.isDrone, false);
   assert.equal(none.text, 'No drone 92%');
+});
+
+test('a model that failed its self-test still classifies, marked unverified', () => {
+  const frame = {...result(0.97), model: {...model, state: 'mismatch'}};
+  const view = classifierView(frame);
+  assert.equal(view.state, 'result');
+  assert.equal(view.text, 'Drone 97% (unverified)');
+  assert.match(view.warning, /Self-test failed/);
+  assert.equal(classifierView({...frame, settings: {classify: 0}}).warning, view.warning);
+  assert.equal(classifierView({model: {...model, state: 'timeout'}}).state, 'error');
+  assert.equal(classifierView(result(0.97)).warning, undefined);
+});
+
+test('a result that stopped coming is dropped', () => {
+  assert.equal(staleAfterS(500), 3.5);
+  assert.equal(classifierView({...result(0.97), class_age_s: 3.4}).state, 'result');
+  const stale = classifierView({...result(0.97), class_age_s: 3.6});
+  assert.deepEqual([stale.state, stale.text, stale.isDrone], ['stale', 'No recent result', undefined]);
 });
 
 test('a model without a drone output shows its own label', () => {

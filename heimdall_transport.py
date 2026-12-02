@@ -113,6 +113,8 @@ class HeimdallTransport:
         self.protocol_errors = 0
         self.clock = clock
         self.target_update_times: deque[float] = deque(maxlen=32)
+        # When the latest CLASS record came: the GUI drops a result that stopped coming.
+        self.class_time: float | None = None
         self.audio_download_expected = 0
         self.audio_download_received = 0
         self.audio_download_error: str | None = None
@@ -138,6 +140,8 @@ class HeimdallTransport:
                     self.target_update_times.append(self.clock())
                 elif record_type == "target_updated":
                     self.target_update_times.append(self.clock())
+                elif record_type == "class":
+                    self.class_time = self.clock()
                 elif record_type == "recording_started":
                     self.latest_audio = None
                     self.audio_download_expected = 0
@@ -159,6 +163,7 @@ class HeimdallTransport:
         with self.lock:
             snapshot = self.state.snapshot()
             update_times = tuple(self.target_update_times)
+            class_time = self.class_time
             now = self.clock()
         update_rate_hz = None
         if len(update_times) >= 2 and update_times[-1] > update_times[0]:
@@ -169,6 +174,7 @@ class HeimdallTransport:
             "protocol_errors": self.protocol_errors,
             "target_update_rate_hz": update_rate_hz,
             "target_update_age_s": None if not update_times else max(0.0, now - update_times[-1]),
+            "class_age_s": None if class_time is None else max(0.0, now - class_time),
             "audio_download_expected": self.audio_download_expected,
             "audio_download_received": self.audio_download_received,
             "audio_download_progress": (

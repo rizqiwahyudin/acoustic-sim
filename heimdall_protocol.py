@@ -34,8 +34,9 @@ FIRMWARE_SETTINGS = {
 # How the board is turned, seen from behind (beamforming_mathematics/array_mount.py).
 ARRAY_MOUNTS = ("upright", "cw90", "180", "ccw90")
 
-# MODEL record states (MAX78002 classifier.c): ready, or why the built-in model does not run.
-MODEL_STATES = ("ready", "off", "timer_tmr0", "clock", "consumer")
+# MODEL record states (MAX78002 classifier.h): ready (the known-answer test at boot passed, or the model has
+# none), mismatch (it runs, but the accelerator failed the test), or why the built-in model does not run.
+MODEL_STATES = ("ready", "mismatch", "off", "timeout", "timer_tmr0", "clock", "consumer")
 
 
 @dataclass(frozen=True)

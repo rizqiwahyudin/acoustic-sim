@@ -235,6 +235,7 @@ def test_emulator_connect_command_stream_and_disconnect():
             assert all(level is not None for row in complete["levels_raw"] for level in row)
             assert "target_update_rate_hz" in complete
             assert "target_update_age_s" in complete
+            assert "class_age_s" in complete
             assert complete["emulator_flight_profile"] == "orbit"
             assert complete["emulator_flight_speed"] == 1.5
             assert complete["grid_source"] == "fast_emulator"

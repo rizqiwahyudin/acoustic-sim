@@ -95,7 +95,7 @@ export function createView(container, {session}) {
   const scanMenu = h('details', {class: 'menu'}, scanSummary, h('div', {class: 'menu__list'}, ...scanItems));
   document.addEventListener('click', (event) => { if (!scanMenu.contains(event.target)) scanMenu.open = false; });
   // The classifier's latest answer on Ch0, while it runs (drawer: Classifier).
-  const classBadge = h('span', {class: 'tag', role: 'status', hidden: true, title: 'CNN classifier on the steered beam (Ch0), last 1 s'});
+  const classBadge = h('span', {class: 'tag', role: 'status', hidden: true, title: 'CNN classifier on the steered beam (Ch0)'});
   // The hidden looks lead the band with the mode as a big word, after a row of lamps (Panel) or a
   // scale of the level above the background (Arasaka), and keep the keys on the right.
   const modeText = look ? h('span', {class: 'lk-word'}) : null;
@@ -320,8 +320,9 @@ export function createView(container, {session}) {
     scanSummary.classList.toggle('is-active', Boolean(active));
     setText(scanLabel, active ? `Diagnostic: ${SCANS.find(([key]) => key === active)[1]}` : 'Diagnostic scans');
     const classified = classifierView(session.frame);
-    classBadge.hidden = classified.state !== 'result';
+    classBadge.hidden = classified.state !== 'result' && classified.state !== 'stale';
     classBadge.className = `tag${classified.isDrone ? ' tag--accent' : ''}`;
+    classBadge.title = classified.warning || 'CNN classifier on the steered beam (Ch0)';
     setText(classBadge, classified.text);
 
     const frame = session.frame;

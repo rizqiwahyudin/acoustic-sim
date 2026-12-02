@@ -9,8 +9,10 @@ Stages, each from the files of the stage before in --work:
     train     the SDK keyword-spotting network (ai87kws20netv3) fine-tuned to drone / not_drone with
               quantization-aware training (drone-qat8.pth.tar)
     quantize  8-bit weights for the MAX78002 (ai8x-synthesis quantize.py), checked in 8-bit simulation
-    synth     the C code (ai8x-synthesis ai8xize.py), copied into MAX78002/model/ with model_config.h
-    all       the four in order
+    synth     the C code (ai8x-synthesis ai8xize.py), copied into MAX78002/model/ with model_config.h and
+              model_selftest.h (the known answer the board checks at boot)
+    selftest  model_selftest.h again from the synth output in --work, without training
+    all       data, train, quantize and synth in order
 
 The input is the board's: the firmware decimator, the last 16,384 samples, int8 with peak scaling and the
 kws20 layout (heimdall_ml.model_input). The network sees q / 128 in training and q in 8-bit simulation.
@@ -402,6 +404,57 @@ def write_model_config(path: Path, name: str):
 """, encoding="utf-8")
 
 
+def hex_words(path: Path) -> list[int]:
+    return [int(w, 16) for w in re.findall(r"0x([0-9a-fA-F]{8})", path.read_text())]
+
+
+def write_selftest(model_dir: Path, generated: Path, samples: np.ndarray, loaded: np.ndarray, script: str):
+    """model_selftest.h for classifier.c's known-answer test at boot.
+
+    samples: the synthesis sample as the firmware holds its input (int8, before its loader);
+    loaded: the 32-bit words the firmware's loader writes for it, in the order of sampledata.h."""
+    # A failed check below must not leave the known answer of the previous network.
+    (model_dir / "model_selftest.h").unlink(missing_ok=True)
+    for name in ("cnn.c", "cnn.h", "weights.h"):
+        if (generated / name).read_bytes() != (model_dir / name).read_bytes():
+            raise SystemExit(f"{model_dir / name} is not the network in {generated}: run synth again")
+    if hex_words(generated / "sampledata.h") != [int(w) for w in loaded]:
+        raise SystemExit("the firmware's input loader does not give the words of sampledata.h: check the layout")
+    # sampleoutput.h: address, mask, count, the outputs, then 0.
+    words = hex_words(generated / "sampleoutput.h")
+    address, mask, count = words[:3]
+    if mask != 0xFFFFFFFF or count != len(CLASSES) or words[3 + count:] != [0]:
+        raise SystemExit(f"sampleoutput.h is not one block of {len(CLASSES)} outputs: {words}")
+    unload = re.search(r"int cnn_unload\(.*?\) 0x([0-9a-fA-F]{8});(.*?)return", (model_dir / "cnn.c").read_text(), re.S)
+    if unload is None or int(unload.group(1), 16) != address or unload.group(2).count("*out_buf++") != count:
+        raise SystemExit("cnn_unload does not read the outputs that sampleoutput.h checks")
+    outputs = [w - (1 << 32) if w >= 1 << 31 else w for w in words[3:3 + count]]
+    name = re.search(r'#define MODEL_NAME "([^"]+)"', (model_dir / "model_config.h").read_text()).group(1)
+    values = np.asarray(samples, dtype=np.int8).reshape(-1)
+    rows = [", ".join(str(int(v)) for v in values[i:i + 32]) for i in range(0, len(values), 32)]
+    body = ", \\\n    ".join(rows)
+    (model_dir / "model_selftest.h").write_text(f"""/* Written by acoustic-sim/scripts/{script} (MAX78002/docs/CLASSIFIER.md): the synthesis sample
+ * as the firmware holds it before its loader, and the outputs of the 8-bit simulation for it
+ * (sampleoutput.h). classifier.c runs it at boot; it belongs to this cnn.c and weights.h only. */
+#ifndef MODEL_SELFTEST_H
+#define MODEL_SELFTEST_H
+#define MODEL_SELFTEST_NAME "{name}"
+#define MODEL_SELFTEST_OUTPUT {{ {", ".join(str(v) for v in outputs)} }}
+#define MODEL_SELFTEST_INPUT {{ \\
+    {body} \\
+}}
+#endif
+""", encoding="utf-8")
+    print(f"known answer in {model_dir / 'model_selftest.h'}: outputs {outputs}")
+
+
+def selftest(args, sample: np.ndarray):
+    """The (128 channels, 128 steps) sample back in window order, through the kws20 layout."""
+    window = np.asarray(sample, dtype=np.int8).T.reshape(-1)
+    loaded = model_input.kws20_layout(window).view("<u4")
+    write_selftest(MODEL_DIR, args.work / "synth" / "heimdall_drone", window, loaded, Path(__file__).name)
+
+
 def command_synth(args, model=None, data=None):
     import torch
     if model is None:
@@ -429,12 +482,13 @@ def command_synth(args, model=None, data=None):
     for name in ("cnn.c", "cnn.h", "weights.h"):
         shutil.copy2(generated / name, MODEL_DIR / name)
     write_model_config(MODEL_DIR / "model_config.h", f"drone-{date.today().isoformat()}")
-    print(f"model in {MODEL_DIR}: cnn.c, cnn.h, weights.h, model_config.h. Build and flash the firmware.")
+    selftest(args, sample)
+    print(f"model in {MODEL_DIR}: cnn.c, cnn.h, weights.h, model_config.h, model_selftest.h. Build and flash.")
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=("data", "train", "quantize", "synth", "all"))
+    parser.add_argument("command", choices=("data", "train", "quantize", "synth", "selftest", "all"))
     parser.add_argument("--work", type=Path, default=Path.home() / "ai8x" / "work" / "drone",
                         help="folder for the windows, checkpoints and reports")
     parser.add_argument("--ai8x", type=Path, default=Path.home() / "ai8x",
@@ -462,6 +516,8 @@ def main(argv=None):
         command_quantize(args)
     if args.command in ("synth", "all"):
         command_synth(args)
+    if args.command == "selftest":
+        selftest(args, np.load(args.work / "sample_drone.npy"))
 
 
 if __name__ == "__main__":

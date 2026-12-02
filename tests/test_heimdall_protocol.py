@@ -82,6 +82,16 @@ def test_transport_reports_target_update_rate_and_age():
     assert transport.snapshot()["target_update_age_s"] is None
 
 
+def test_transport_reports_class_age():
+    now = [5.0]
+    transport = HeimdallTransport(clock=lambda: now[0])
+    transport.apply_line("READY,2D,2,2,4,44")
+    assert transport.snapshot()["class_age_s"] is None
+    transport.apply_line("CLASS,0,drone,0.912,2,7850,0.912")
+    now[0] = 6.5
+    assert transport.snapshot()["class_age_s"] == pytest.approx(1.5)
+
+
 @pytest.mark.parametrize(
     "line",
     [
@@ -914,6 +924,10 @@ def test_classifier_model_and_class_records():
     # The beam moved during the window, and the model has no drone output.
     record = parse_line("CLASS,0,yes,0.500,-1,7850,-1")
     assert record["sector"] is None and record["drone_probability"] is None
+    # The board failed its known-answer test at boot but classifies; the accelerator never finished.
+    for model_state in ("mismatch", "timeout"):
+        state.apply_line(f"MODEL,drone-v1,{model_state},16384,2,drone,not_drone")
+        assert state.snapshot()["model"]["state"] == model_state
     for line in ("MODEL,drone-v1,ready,16384,3,drone,not_drone", "MODEL,drone-v1,broken,16384,1,drone",
                  "MODEL,drone-v1,ready,16384,2,drone,", "CLASS,0,drone,1.5,3,100,0.5",
                  "CLASS,0,drone,0.5,-2,100,0.5"):
