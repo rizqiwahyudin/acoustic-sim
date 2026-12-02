@@ -19,15 +19,19 @@ test('no model, a model that failed, the classifier off, and before the first re
   assert.equal(classifierView({model, settings: {classify: 500}, classes: {}}).state, 'waiting');
 });
 
-test('the drone probability is shown, and a drone is marked from the threshold on', () => {
+test('drone or no drone with its confidence, both shares, and a drone marked from the threshold on', () => {
   const drone = classifierView(result(0.97));
   assert.equal(drone.isDrone, true);
   assert.equal(drone.text, 'Drone 97%');
   assert.equal(drone.sector, 24);
+  assert.deepEqual(drone.classes.map(([name]) => name), ['Drone', 'No drone']);
+  assert.ok(Math.abs(drone.classes[1][1] - 0.03) < 1e-12);
   const unsure = classifierView(result(DRONE_THRESHOLD - 0.05));
   assert.equal(unsure.isDrone, false);
   assert.equal(unsure.text, 'Drone 85%');
-  assert.equal(classifierView(result(0.08)).text, 'Drone 8%');
+  const none = classifierView(result(0.08));
+  assert.equal(none.isDrone, false);
+  assert.equal(none.text, 'No drone 92%');
 });
 
 test('a model without a drone output shows its own label', () => {
@@ -36,4 +40,5 @@ test('a model without a drone output shows its own label', () => {
   const view = classifierView(frame);
   assert.equal(view.text, 'yes 81%');
   assert.equal(view.isDrone, false);
+  assert.deepEqual(view.classes, [['yes', 0.81]]);
 });

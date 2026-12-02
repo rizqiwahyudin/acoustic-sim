@@ -463,7 +463,7 @@ export class ClassifierPanel {
     this.period.title = view.state === 'none' ? 'The firmware has no model.' : (idle ? '' : 'Stop the device to change settings.');
     const rows = [['Model', view.model || 'none'], ['Result', view.text]];
     if (view.state === 'result') {
-      if (view.drone !== null) rows.push(['Drone probability', `${num(100 * view.drone, 1)}%`]);
+      if (view.drone !== null) rows.push(...view.classes.map(([name, share]) => [name, `${num(100 * share, 1)}%`]));
       rows.push(['Sector', Number.isFinite(view.sector) && view.sector >= 0 ? String(view.sector) : 'beam moved'],
         ['Inference', `${num(view.inferenceUs / 1000, 1)} ms`]);
     }
