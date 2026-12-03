@@ -86,7 +86,9 @@ the backend and the GUI as usual. Open `#hardware` and select a tab in the conne
 | `Acoustic room` | Select a scenario. Click `Prepare scene` (9-94 s the first time, then cached under `.cache/heimdall_acoustic/`). Click `Start acoustic emulator`. | A room simulation of the 44 microphones, with the deployed delays |
 
 Both emulators use the selected DSP export. Their default grid is the deployed 7 x 7 grid over
-+-40 deg. `sim_server.py --emulator` starts a generic emulator with the backend instead. It uses
++-40 deg. The fast emulator also has a stand-in classifier for the `Classifier` drawer and badge (model
+`emulator`: `Drone` while the beam is on the simulated drone); it is not a model of the CNN.
+`sim_server.py --emulator` starts a generic emulator with the backend instead. It uses
 7 x 7 over +-70 deg azimuth and +-60 deg elevation, and a generic per-microphone program. The flight
 profiles, the scenarios and the limits of both models are in
 [docs/SIMULATOR.md section 5](docs/SIMULATOR.md#5-hardware-free-emulators).

@@ -29,6 +29,9 @@ TRACK_MOVE_CONFIRMATIONS = 2
 GLOBAL_RESCAN_INTERVAL = 50
 FLIGHT_PROFILES = frozenset({"crossing", "approach", "orbit", "patrol", "evasive", "legacy"})
 EMULATED_DRONE_F0_HZ = 182.0
+# The fast emulator's stand-in classifier: no network, so its inference time is 0.
+EMULATED_MODEL = "MODEL,emulator,ready,16384,2,drone,not_drone"
+EMULATED_WINDOW_S = 1.024
 # The firmware gives up a download after 2 s without an ACK and goes back to text records.
 AUDIO_STALL_S = 3.0
 
@@ -456,6 +459,10 @@ class EmulatorHeimdallTransport(HeimdallTransport, threading.Thread):
         self.detector_target = 0.0
         self.detector_time: float | None = None
         self.last_tone: float | None = None
+        self.class_started: float | None = None
+        self.last_class: float | None = None
+        self.class_sector: int | None = None
+        self.class_sector_since = 0.0
 
     def snapshot(self) -> dict[str, Any]:
         snapshot = super().snapshot()
@@ -486,6 +493,7 @@ class EmulatorHeimdallTransport(HeimdallTransport, threading.Thread):
                     elif self.mode == "B":
                         self._stare_cycle()
                 self._report_tones()
+                self._report_class()
         finally:
             self.connected = False
             self.running = False
@@ -617,8 +625,8 @@ class EmulatorHeimdallTransport(HeimdallTransport, threading.Thread):
         self.apply_line("ELEVATION," + str(self.rows) + "," + ",".join(_format_angle(v) for v in self.elevation_deg))
         for line in self.program.configuration_lines():
             self.apply_line(line)
-        # The emulator has no CNN model, as firmware built without one.
-        self.apply_line("MODEL,none")
+        # The fast emulator has a stand-in classifier; the acoustic one answers as firmware without a model.
+        self.apply_line("MODEL,none" if self.level_provider is not None else EMULATED_MODEL)
         if include_boot:
             for line in self.program.boot_lines():
                 self.apply_line(line)
@@ -881,6 +889,31 @@ class EmulatorHeimdallTransport(HeimdallTransport, threading.Thread):
         harmonics = 6 if score >= 6.0 else 0
         self.apply_line(f"TONE,0,{EMULATED_DRONE_F0_HZ:.1f},{score:.1f},{harmonics},"
                         f"{20.0 * math.log10(level):.1f}")
+
+    def _report_class(self) -> None:
+        """Stand-in CLASS records (fast emulator only): the drone probability follows the simulated drone's
+        level on the steered beam, as the TONE score does. For the GUI, not a model of the CNN."""
+        period_ms = self.parameter_service.settings(self)["classify"]
+        if period_ms <= 0 or self.level_provider is not None:
+            self.class_started = None
+            return
+        now = self.clock()
+        if self.current_sector != self.class_sector:
+            self.class_sector, self.class_sector_since = self.current_sector, now
+        if self.class_started is None:
+            self.class_started, self.last_class = now, None
+        # As the board: the first result once the window is full, then one each period.
+        if now - self.class_started < EMULATED_WINDOW_S:
+            return
+        if self.last_class is not None and now - self.last_class < max(100, period_ms) / 1000.0:
+            return
+        self.last_class = now
+        level = 0.0 if self.current_sector is None else self._level_for_sector(self.current_sector) / 16777216.0
+        score = 20.0 * math.log10(max(level, 1e-9) / 0.015)
+        drone = 1.0 / (1.0 + math.exp(-(score - 6.0) / 2.0))
+        label, confidence = ("drone", drone) if drone >= 0.5 else ("not_drone", 1.0 - drone)
+        held = self.class_sector is not None and now - self.class_sector_since >= EMULATED_WINDOW_S
+        self.apply_line(f"CLASS,0,{label},{confidence:.3f},{self.class_sector if held else -1},0,{drone:.3f}")
 
     def _emit_steer_ok(self, sector: int) -> None:
         row, column = divmod(sector, self.columns)

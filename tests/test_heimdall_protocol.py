@@ -510,10 +510,16 @@ def test_emulator_study_commands_round_trip_through_protocol():
             time.sleep(0.005)
         assert emulator.snapshot()["map_hash"] == "0123456789abcdef"
         assert emulator.request("SET,window_us,8000", {"set_ok"})["value"] == 8000
-        # No model in the emulator: it answers as firmware built without one.
-        assert emulator.snapshot()["model"]["state"] == "none"
-        with pytest.raises(RuntimeError, match="MODEL"):
-            emulator.request("SET,classify,500", {"set_ok"})
+        # The fast emulator's stand-in classifier: CLASS records once its 1.024 s window is full.
+        assert emulator.snapshot()["model"]["name"] == "emulator"
+        assert emulator.snapshot()["model"]["state"] == "ready"
+        assert emulator.request("SET,classify,500", {"set_ok"})["value"] == 500
+        deadline = time.monotonic() + 3.0
+        while "0" not in emulator.snapshot()["classes"] and time.monotonic() < deadline:
+            time.sleep(0.02)
+        result = emulator.snapshot()["classes"]["0"]
+        assert result["label"] in {"drone", "not_drone"} and 0.0 <= result["drone_probability"] <= 1.0
+        assert result["inference_us"] == 0
         assert emulator.request("SET,classify,0", {"set_ok"})["value"] == 0
         assert emulator.request("PW,100,00800000", {"pw_ok"})["count"] == 1
         assert emulator.request("PR,100,1", {"pv"})["words"] == [1 << 23]
@@ -538,6 +544,13 @@ class _TwoLevelProvider:
 
     def metadata(self):
         return {}
+
+
+def test_acoustic_emulator_answers_as_firmware_without_a_model():
+    emulator = EmulatorHeimdallTransport(rows=1, columns=2, level_provider=_TwoLevelProvider(),
+                                         parameter_service=_quiet_registry_service())
+    emulator._emit_configuration()
+    assert emulator.snapshot()["model"]["state"] == "none"
 
 
 def test_emulator_detector_decays_only_for_the_settle_time_after_a_steer():
